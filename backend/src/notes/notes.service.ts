@@ -68,15 +68,28 @@ export class NotesService {
   async search(userId: number, tags: string[]): Promise<any[]> {
     const normalizedTags = tags.map((t) => t.trim()).filter(Boolean);
     const key = this.cacheKey(userId, normalizedTags);
+    const redisKey = `quicknotes:${key}`;
     
-    console.log(`[CACHE] Checking cache for key: ${key}`);
-    const cached = await this.cache.get<Note[]>(key);
-    if (cached) {
-      console.log(`[CACHE] ✅ Cache HIT for key: ${key}`);
-      return cached;
+    // Get Redis client from global store
+    const redisStore = (global as any).redisStore as RedisStore;
+    const redisClient = redisStore?.client;
+    
+    if (redisClient) {
+      // Try to get from Redis cache
+      console.log(`[CACHE] Checking cache for key: ${key}`);
+      try {
+        const cached = await redisClient.get(redisKey);
+        if (cached) {
+          console.log(`[CACHE] ✅ Cache HIT for key: ${key}`);
+          return JSON.parse(cached);
+        }
+      } catch (error) {
+        console.error(`[CACHE] Error reading from cache:`, error);
+      }
+      console.log(`[CACHE] ❌ Cache MISS for key: ${key}`);
     }
-    console.log(`[CACHE] ❌ Cache MISS for key: ${key}`);
 
+    // Query database
     const where: any = { userId };
     if (normalizedTags.length > 0) {
       where.tags = { [Op.contains]: normalizedTags };
@@ -88,48 +101,20 @@ export class NotesService {
     });
 
     const payload = results.map((note) => note.toJSON());
-    console.log(`[CACHE] Setting cache for key: ${key}, TTL: ${SEARCH_CACHE_TTL_MS}ms`);
-    try {
-      // Try to get the store from global (set in app.module)
-      const redisStore = (global as any).redisStore as RedisStore;
-      console.log(`[CACHE] Got global redisStore:`, !!redisStore);
-      
-      if (redisStore && redisStore.client) {
-        const redisClient = redisStore.client;
-        
-        // Check Redis connection before setting
-        const ping = await redisClient.ping();
-        console.log(`[CACHE] Redis PING: ${ping}`);
-        
-        // Set via cache-manager
-        await this.cache.set(key, payload, SEARCH_CACHE_TTL_MS);
-        console.log(`[CACHE] ✅ cache.set() completed`);
-        
-        // Verify directly in Redis with full key (including prefix)
-        const redisKey = `quicknotes:${key}`;
-        const existsInRedis = await redisClient.exists(redisKey);
-        console.log(`[CACHE] EXISTS check for "${redisKey}": ${existsInRedis}`);
-        
-        if (existsInRedis) {
-          const ttl = await redisClient.ttl(redisKey);
-          console.log(`[CACHE] ✅ Key exists in Redis with TTL: ${ttl}s`);
-        } else {
-          console.error(`[CACHE] ❌ Key NOT in Redis after cache.set()!`);
-          // Try setting directly via Redis client as a test
-          console.log(`[CACHE] Attempting direct Redis SET...`);
-          await redisClient.set(`quicknotes:test-direct`, JSON.stringify({ test: true }), { EX: 300 });
-          console.log(`[CACHE] ✅ Direct Redis SET successful`);
-          const testExists = await redisClient.exists(`quicknotes:test-direct`);
-          console.log(`[CACHE] Test key exists: ${testExists}`);
-        }
-      } else {
-        console.error(`[CACHE] ❌ No Redis store available!`);
+    
+    // Cache the results directly in Redis
+    if (redisClient) {
+      console.log(`[CACHE] Setting cache for key: ${key}, TTL: ${SEARCH_CACHE_TTL_MS / 1000}s`);
+      try {
+        await redisClient.set(redisKey, JSON.stringify(payload), {
+          EX: Math.floor(SEARCH_CACHE_TTL_MS / 1000), // Convert ms to seconds
+        });
+        console.log(`[CACHE] ✅ Successfully cached ${payload.length} results`);
+      } catch (error) {
+        console.error(`[CACHE] ❌ Error setting cache:`, error);
       }
-      
-      console.log(`[CACHE] ✅ Successfully cached ${payload.length} results`);
-    } catch (error) {
-      console.error(`[CACHE] ❌ Error setting cache:`, error);
     }
+    
     return payload;
   }
 
