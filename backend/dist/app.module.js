@@ -45,6 +45,7 @@ exports.AppModule = AppModule = __decorate([
                         await store.client.ping();
                         console.log(`[CACHE CONFIG] ✅ Redis connection successful!`);
                         console.log(`[CACHE CONFIG] Store name: ${store.name}`);
+                        global.redisStore = store;
                         return { store };
                     }
                     catch (error) {

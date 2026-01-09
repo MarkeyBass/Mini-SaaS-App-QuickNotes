@@ -86,15 +86,34 @@ let NotesService = class NotesService {
         const payload = results.map((note) => note.toJSON());
         console.log(`[CACHE] Setting cache for key: ${key}, TTL: ${SEARCH_CACHE_TTL_MS}ms`);
         try {
-            await this.cache.set(key, payload, SEARCH_CACHE_TTL_MS);
-            console.log(`[CACHE] ✅ Successfully cached ${payload.length} results`);
-            const verification = await this.cache.get(key);
-            if (verification) {
-                console.log(`[CACHE] ✅ Verified: Key exists in cache immediately after set`);
+            const redisStore = global.redisStore;
+            console.log(`[CACHE] Got global redisStore:`, !!redisStore);
+            if (redisStore && redisStore.client) {
+                const redisClient = redisStore.client;
+                const ping = await redisClient.ping();
+                console.log(`[CACHE] Redis PING: ${ping}`);
+                await this.cache.set(key, payload, SEARCH_CACHE_TTL_MS);
+                console.log(`[CACHE] ✅ cache.set() completed`);
+                const redisKey = `quicknotes:${key}`;
+                const existsInRedis = await redisClient.exists(redisKey);
+                console.log(`[CACHE] EXISTS check for "${redisKey}": ${existsInRedis}`);
+                if (existsInRedis) {
+                    const ttl = await redisClient.ttl(redisKey);
+                    console.log(`[CACHE] ✅ Key exists in Redis with TTL: ${ttl}s`);
+                }
+                else {
+                    console.error(`[CACHE] ❌ Key NOT in Redis after cache.set()!`);
+                    console.log(`[CACHE] Attempting direct Redis SET...`);
+                    await redisClient.set(`quicknotes:test-direct`, JSON.stringify({ test: true }), { EX: 300 });
+                    console.log(`[CACHE] ✅ Direct Redis SET successful`);
+                    const testExists = await redisClient.exists(`quicknotes:test-direct`);
+                    console.log(`[CACHE] Test key exists: ${testExists}`);
+                }
             }
             else {
-                console.warn(`[CACHE] ⚠️ Warning: Key NOT found immediately after set!`);
+                console.error(`[CACHE] ❌ No Redis store available!`);
             }
+            console.log(`[CACHE] ✅ Successfully cached ${payload.length} results`);
         }
         catch (error) {
             console.error(`[CACHE] ❌ Error setting cache:`, error);
@@ -103,11 +122,11 @@ let NotesService = class NotesService {
     }
     async invalidateUserSearchCaches(userId) {
         const pattern = `quicknotes:notes-search:${userId}:*`;
-        const store = this.cache.store;
         try {
-            const redisClient = store?.client;
+            const redisStore = global.redisStore;
+            const redisClient = redisStore?.client;
             if (!redisClient) {
-                console.warn(`[CACHE] ⚠️ Redis client not available on store`);
+                console.warn(`[CACHE] ⚠️ Redis client not available for invalidation`);
                 return;
             }
             console.log(`[CACHE] Scanning for keys matching pattern: ${pattern}`);

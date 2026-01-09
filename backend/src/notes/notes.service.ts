@@ -11,6 +11,7 @@ import { Op } from 'sequelize';
 import { Note } from './note.model';
 import { CreateNoteDto } from './dto/create-note.dto';
 import { UpdateNoteDto } from './dto/update-note.dto';
+import type { RedisStore } from 'cache-manager-redis-yet';
 
 const SEARCH_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -89,17 +90,43 @@ export class NotesService {
     const payload = results.map((note) => note.toJSON());
     console.log(`[CACHE] Setting cache for key: ${key}, TTL: ${SEARCH_CACHE_TTL_MS}ms`);
     try {
-      // cache-manager v7 expects TTL in milliseconds as third parameter
-      await this.cache.set(key, payload, SEARCH_CACHE_TTL_MS);
-      console.log(`[CACHE] ✅ Successfully cached ${payload.length} results`);
+      // Try to get the store from global (set in app.module)
+      const redisStore = (global as any).redisStore as RedisStore;
+      console.log(`[CACHE] Got global redisStore:`, !!redisStore);
       
-      // Verify the key was actually set in Redis
-      const verification = await this.cache.get(key);
-      if (verification) {
-        console.log(`[CACHE] ✅ Verified: Key exists in cache immediately after set`);
+      if (redisStore && redisStore.client) {
+        const redisClient = redisStore.client;
+        
+        // Check Redis connection before setting
+        const ping = await redisClient.ping();
+        console.log(`[CACHE] Redis PING: ${ping}`);
+        
+        // Set via cache-manager
+        await this.cache.set(key, payload, SEARCH_CACHE_TTL_MS);
+        console.log(`[CACHE] ✅ cache.set() completed`);
+        
+        // Verify directly in Redis with full key (including prefix)
+        const redisKey = `quicknotes:${key}`;
+        const existsInRedis = await redisClient.exists(redisKey);
+        console.log(`[CACHE] EXISTS check for "${redisKey}": ${existsInRedis}`);
+        
+        if (existsInRedis) {
+          const ttl = await redisClient.ttl(redisKey);
+          console.log(`[CACHE] ✅ Key exists in Redis with TTL: ${ttl}s`);
+        } else {
+          console.error(`[CACHE] ❌ Key NOT in Redis after cache.set()!`);
+          // Try setting directly via Redis client as a test
+          console.log(`[CACHE] Attempting direct Redis SET...`);
+          await redisClient.set(`quicknotes:test-direct`, JSON.stringify({ test: true }), { EX: 300 });
+          console.log(`[CACHE] ✅ Direct Redis SET successful`);
+          const testExists = await redisClient.exists(`quicknotes:test-direct`);
+          console.log(`[CACHE] Test key exists: ${testExists}`);
+        }
       } else {
-        console.warn(`[CACHE] ⚠️ Warning: Key NOT found immediately after set!`);
+        console.error(`[CACHE] ❌ No Redis store available!`);
       }
+      
+      console.log(`[CACHE] ✅ Successfully cached ${payload.length} results`);
     } catch (error) {
       console.error(`[CACHE] ❌ Error setting cache:`, error);
     }
@@ -108,13 +135,14 @@ export class NotesService {
 
   private async invalidateUserSearchCaches(userId: number) {
     const pattern = `quicknotes:notes-search:${userId}:*`; // Include prefix!
-    const store: any = (this.cache as any).store;
 
     try {
-      // Access the redis client from cache-manager-redis-yet store
-      const redisClient = store?.client;
+      // Get the store from global (set in app.module)
+      const redisStore = (global as any).redisStore as RedisStore;
+      const redisClient = redisStore?.client;
+      
       if (!redisClient) {
-        console.warn(`[CACHE] ⚠️ Redis client not available on store`);
+        console.warn(`[CACHE] ⚠️ Redis client not available for invalidation`);
         return;
       }
 

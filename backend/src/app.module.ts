@@ -39,6 +39,9 @@ import { Note } from './notes/note.model';
           console.log(`[CACHE CONFIG] ✅ Redis connection successful!`);
           console.log(`[CACHE CONFIG] Store name: ${store.name}`);
           
+          // Store the store instance globally so services can access it
+          (global as any).redisStore = store;
+          
           return { store };
         } catch (error) {
           console.error(`[CACHE CONFIG] ❌ Redis setup failed:`, error);
