@@ -59,6 +59,17 @@ API runs on http://localhost:3000.
 - `GET /health` — app/db/redis status
 - `GET /metrics` — Prometheus metrics
 
+## Frontend (Vite + React)
+- Location: `frontend/`
+- Env: copy `.env.example` to `.env` (or `.env.local`) and set `VITE_API_URL=http://localhost:3000`.
+- Run locally:
+  ```bash
+  cd frontend
+  npm install
+  npm run dev
+  ```
+- Features: login/register, dashboard to list/create/edit/delete notes, filter by tags (uses `/notes/search`), JWT stored in `localStorage`.
+
 ## PostgreSQL quick access
 - Shell: `docker exec -it quicknotes-postgres psql -U postgres -d quicknotes`
 - pgAdmin new server:

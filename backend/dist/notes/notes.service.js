@@ -19,6 +19,7 @@ const sequelize_1 = require("@nestjs/sequelize");
 const sequelize_2 = require("sequelize");
 const note_model_1 = require("./note.model");
 const SEARCH_CACHE_TTL_MS = 5 * 60 * 1000;
+const SEARCH_CACHE_VERSION = 'v2';
 let NotesService = class NotesService {
     noteModel;
     cache;
@@ -63,7 +64,7 @@ let NotesService = class NotesService {
         return { deleted: true };
     }
     cacheKey(userId, tags) {
-        return `notes-search:${userId}:${tags.sort().join(',')}`;
+        return `notes-search:${SEARCH_CACHE_VERSION}:${userId}:${tags.sort().join(',')}`;
     }
     async search(userId, tags) {
         const normalizedTags = tags.map((t) => t.trim()).filter(Boolean);
@@ -87,7 +88,7 @@ let NotesService = class NotesService {
         }
         const where = { userId };
         if (normalizedTags.length > 0) {
-            where.tags = { [sequelize_2.Op.contains]: normalizedTags };
+            where.tags = { [sequelize_2.Op.overlap]: normalizedTags };
         }
         const results = await this.noteModel.findAll({
             where,
@@ -109,7 +110,7 @@ let NotesService = class NotesService {
         return payload;
     }
     async invalidateUserSearchCaches(userId) {
-        const pattern = `quicknotes:notes-search:${userId}:*`;
+        const pattern = `quicknotes:notes-search:${SEARCH_CACHE_VERSION}:${userId}:*`;
         try {
             const redisStore = global.redisStore;
             const redisClient = redisStore?.client;

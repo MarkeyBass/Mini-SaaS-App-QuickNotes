@@ -14,6 +14,7 @@ import { UpdateNoteDto } from './dto/update-note.dto';
 import type { RedisStore } from 'cache-manager-redis-yet';
 
 const SEARCH_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const SEARCH_CACHE_VERSION = 'v2'; // bump to invalidate old semantics
 
 @Injectable()
 export class NotesService {
@@ -62,7 +63,7 @@ export class NotesService {
   }
 
   private cacheKey(userId: number, tags: string[]) {
-    return `notes-search:${userId}:${tags.sort().join(',')}`;
+    return `notes-search:${SEARCH_CACHE_VERSION}:${userId}:${tags.sort().join(',')}`;
   }
 
   async search(userId: number, tags: string[]): Promise<any[]> {
@@ -92,7 +93,8 @@ export class NotesService {
     // Query database
     const where: any = { userId };
     if (normalizedTags.length > 0) {
-      where.tags = { [Op.contains]: normalizedTags };
+      // Match notes that have ANY of the provided tags (OR semantics)
+      where.tags = { [Op.overlap]: normalizedTags };
     }
 
     const results = await this.noteModel.findAll({
@@ -119,7 +121,7 @@ export class NotesService {
   }
 
   private async invalidateUserSearchCaches(userId: number) {
-    const pattern = `quicknotes:notes-search:${userId}:*`; // Include prefix!
+    const pattern = `quicknotes:notes-search:${SEARCH_CACHE_VERSION}:${userId}:*`; // Include prefix!
 
     try {
       // Get the store from global (set in app.module)

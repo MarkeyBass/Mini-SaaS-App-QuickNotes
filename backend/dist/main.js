@@ -7,6 +7,12 @@ async function bootstrap() {
     const app = await core_1.NestFactory.create(app_module_1.AppModule, {
         logger: ['log', 'error', 'warn', 'debug', 'verbose'],
     });
+    app.enableCors({
+        origin: true,
+        methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+        allowedHeaders: ['Content-Type', 'Authorization'],
+        optionsSuccessStatus: 204,
+    });
     const logger = new common_1.Logger('HTTP');
     app.use((req, res, next) => {
         const { method, originalUrl } = req;
