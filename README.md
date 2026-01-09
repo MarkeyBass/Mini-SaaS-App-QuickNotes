@@ -7,7 +7,7 @@ Backend: NestJS + Sequelize v6 + PostgreSQL + Redis. Frontend TBD. Docker Compos
 docker-compose up -d --build
 ```
 Services:
-- API via NGINX: http://localhost:3000 (routes below)
+- Web + API via NGINX: http://localhost:3000 (frontend served by NGINX, `/api` proxied to 2 API instances)
 - pgAdmin: http://localhost:5050 (admin@quicknotes.com / admin123)
 - Postgres exposed on host 5433 (db name `quicknotes`, user `postgres`, pass `postgres123`)
 
@@ -61,7 +61,7 @@ API runs on http://localhost:3000.
 
 ## Frontend (Vite + React)
 - Location: `frontend/`
-- Env: copy `.env.example` to `.env` (or `.env.local`) and set `VITE_API_URL=http://localhost:3000`.
+- Env: copy `.env.example` to `.env` (or `.env.local`) and set `VITE_API_URL=/api` (default works behind the compose nginx).
 - Run locally:
   ```bash
   cd frontend
